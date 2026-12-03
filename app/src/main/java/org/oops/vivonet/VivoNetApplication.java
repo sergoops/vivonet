@@ -37,6 +37,12 @@ public class VivoNetApplication extends Application {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
             networkModeService = INetworkModeService.Stub.asInterface(binder);
+            // A bind still in flight when the last activity stopped cannot be
+            // cancelled; destroy the service as soon as it arrives.
+            if (startedActivities == 0) {
+                unbindUserService();
+                return;
+            }
             mainHandler.post(() -> {
                 Log.d(TAG, "Privileged user service connected.");
                 notifyConnectedListeners();
@@ -131,6 +137,10 @@ public class VivoNetApplication extends Application {
     /** Unbinds the privileged user service. Safe to call when already unbound. */
     public void unbindUserService() {
         Shizuku.UserServiceArgs args = userServiceArgs;
+        if (args != null && networkModeService == null) {
+            // The bind is still in flight; onServiceConnected will destroy it.
+            return;
+        }
         userServiceArgs = null;
         networkModeService = null;
         if (args != null) {
