@@ -5,4 +5,8 @@
         android:icon="@drawable/ic_settings"
         android:showAsAction="ifRoom|withText"
         android:title="@string/settings" />
+    <item
+        android:id="@+id/action_refresh"
+        android:showAsAction="ifRoom|withText"
+        android:title="@string/refresh" />
 </menu>

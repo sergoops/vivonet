@@ -19,6 +19,7 @@
     <string name="sim_tab_selected">SIM %1$d, selected</string>
     <string name="no_slots">Waiting for the privileged service…</string>
     <string name="settings">Settings</string>
+    <string name="refresh">Refresh</string>
     <string name="advanced_mode">Advanced mode: show sub-modes</string>
     <string name="advanced_mode_summary">Lists the individual sub-modes (HSDPA, HSUPA, HSPA, …) under every family so they can be selected one by one.</string>
     <string name="reset_both">Reset both SIMs to default</string>
