@@ -110,10 +110,9 @@ public final class NetworkModeService extends INetworkModeService.Stub {
     public long getAllowedMask(int slot) {
         if (!isCallerAllowed()) return -1L;
         try {
-            TelephonyManager telephonyManager = telephonyManagerForSlot(slot);
-            if (telephonyManager == null) return -1L;
-            long mask = telephonyManager.getAllowedNetworkTypesForReason(
-                    TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER);
+            SubscriptionInfo info = subscriptionForSlot(slot);
+            if (info == null) return -1L;
+            long mask = readAllowedMask(info.getSubscriptionId());
             Log.d(TAG, "allowed: slot=" + slot + " mask=0x" + Long.toHexString(mask));
             return mask;
         } catch (Throwable t) {
@@ -167,13 +166,7 @@ public final class NetworkModeService extends INetworkModeService.Stub {
             telephonyManager = telephonyManager.createForSubscriptionId(subId);
             long supported = telephonyManager.getSupportedRadioAccessFamily();
             if (supported <= 0L) return mask;
-            long current = -1L;
-            try {
-                current = telephonyManager.getAllowedNetworkTypesForReason(
-                        TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER);
-            } catch (Throwable ignored) {
-                // Best effort: without the current mask nothing is preserved.
-            }
+            long current = readAllowedMask(subId);
             if (current <= 0L) return mask; // Cannot preserve IWLAN/vendor bits safely.
             long preserved = current & ~RatRegistry.controllableMask();
             long clean = (mask & RatRegistry.expand(supported)) | preserved;
@@ -206,6 +199,42 @@ public final class NetworkModeService extends INetworkModeService.Stub {
         } catch (Throwable t) {
             Log.e(TAG, "binder set failed", t);
             return false;
+        }
+    }
+
+    /** Reads the allowed mask from TelephonyManager, falling back to the ITelephony binder. */
+    private long readAllowedMask(int subId) {
+        TelephonyManager telephonyManager = context.getSystemService(TelephonyManager.class);
+        if (telephonyManager != null) {
+            try {
+                long mask = telephonyManager.createForSubscriptionId(subId)
+                        .getAllowedNetworkTypesForReason(
+                                TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER);
+                if (mask >= 0L) return mask;
+            } catch (Throwable t) {
+                Log.w(TAG, "public allowed read failed, trying binder", t);
+            }
+        }
+        return getViaTelephonyBinder(subId);
+    }
+
+    private long getViaTelephonyBinder(int subId) {
+        try {
+            Class<?> serviceManager = Class.forName("android.os.ServiceManager");
+            Object binder = serviceManager.getMethod("getService", String.class)
+                    .invoke(null, "phone");
+            if (binder == null) return -1L;
+            Class<?> stub = Class.forName("com.android.internal.telephony.ITelephony$Stub");
+            Object telephony = stub.getMethod("asInterface", IBinder.class)
+                    .invoke(null, binder);
+            Object mask = telephony.getClass()
+                    .getMethod("getAllowedNetworkTypesForReason", int.class, int.class)
+                    .invoke(telephony, subId,
+                            TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER);
+            return mask instanceof Long ? (Long) mask : -1L;
+        } catch (Throwable t) {
+            Log.e(TAG, "binder allowed read failed", t);
+            return -1L;
         }
     }
 
