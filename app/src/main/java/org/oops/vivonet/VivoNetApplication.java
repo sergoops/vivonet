@@ -58,6 +58,9 @@ public class VivoNetApplication extends Application {
             }
             mainHandler.post(() -> {
                 Log.d(TAG, "Privileged user service disconnected.");
+                // An explicit unbind while backgrounded also kills the binder;
+                // rebinding here would defeat it and leave a :netmode process.
+                if (startedActivities == 0) return;
                 bindUserServiceIfReady();
             });
         }
@@ -70,6 +73,7 @@ public class VivoNetApplication extends Application {
             @Override
             public void onActivityStarted(Activity activity) {
                 startedActivities++;
+                bindUserServiceIfReady();
             }
 
             @Override
@@ -99,7 +103,6 @@ public class VivoNetApplication extends Application {
             public void onActivityDestroyed(Activity activity) {
             }
         });
-        bindUserServiceIfReady();
     }
 
     /** (Re)binds the privileged user service unless a bind is already in flight. */
