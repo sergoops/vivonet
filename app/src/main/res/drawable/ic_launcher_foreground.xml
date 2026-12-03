@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material icon "lan" (Apache License 2.0): three networked nodes. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="2.5"
+        android:scaleY="2.5"
+        android:translateX="24"
+        android:translateY="24">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M13,22L21,22L21,15L18,15L18,11L13,11L13,9L16,9L16,2L8,2L8,9L11,9L11,11L6,11L6,15L3,15L3,22L11,22L11,15L8,15L8,13L16,13L16,15L13,15Z" />
+    </group>
+</vector>
