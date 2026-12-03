@@ -1,14 +1,11 @@
 package org.oops.vivonet;
 
 import android.app.Activity;
-import android.content.ComponentName;
 import android.content.Intent;
-import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
 import android.os.RemoteException;
 import android.util.Log;
@@ -33,7 +30,6 @@ import rikka.shizuku.Shizuku;
 public final class MainActivity extends Activity {
 
     private static final String TAG = "VivoNetMode";
-    private static final long POLL_INTERVAL_MS = 2000L;
     private static final String STATE_SLOT = "slot";
     private static final String STATE_TOUCHED = "touched";
     private static final String STATE_SELECTION = "selection";
@@ -55,8 +51,7 @@ public final class MainActivity extends Activity {
     private long supportedUnion;
     private int selectedSlotIndex;
 
-    private volatile INetworkModeService networkModeService;
-    private volatile Shizuku.UserServiceArgs userServiceArgs;
+    private VivoNetApplication app;
     private int refreshGeneration;
     private boolean updatingChecks;
     private boolean permissionScreenShown;
@@ -69,54 +64,19 @@ public final class MainActivity extends Activity {
     private boolean destroyed;
     private long restoreSelection = -1L;
 
-    /** Re-reads the live telephony state while the screen is in front. */
-    private final Runnable pollTask = new Runnable() {
-        @Override
-        public void run() {
-            refreshState();
-            mainHandler.postDelayed(this, POLL_INTERVAL_MS);
-        }
-    };
-
-    private final ServiceConnection userServiceConnection = new ServiceConnection() {
-        @Override
-        public void onServiceConnected(ComponentName name, IBinder binder) {
-            networkModeService = INetworkModeService.Stub.asInterface(binder);
-            mainHandler.post(() -> {
-                if (destroyed) return;
-                log("Privileged user service connected.");
-                refreshState();
-            });
-        }
-
-        @Override
-        public void onServiceDisconnected(ComponentName name) {
-            networkModeService = null;
-            userServiceArgs = null;
-            mainHandler.post(() -> {
-                if (destroyed) return;
-                log("Privileged user service disconnected.");
-                if (isFinishing() || isDestroyed() || executor.isShutdown()) return;
-                bindUserServiceIfReady();
-                refreshState();
-            });
-        }
-    };
-
     private final Shizuku.OnBinderReceivedListener binderReceivedListener = () -> mainHandler.post(() -> {
         if (destroyed) return;
-        bindUserServiceIfReady();
+        app.bindUserServiceIfReady();
         refreshState();
     });
 
-    private final Shizuku.OnBinderDeadListener binderDeadListener = () -> mainHandler.post(() -> {
-        networkModeService = null;
-        userServiceArgs = null;
-    });
+    /** Refreshes once the privileged service becomes available. */
+    private final Runnable onConnected = this::refreshState;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        app = (VivoNetApplication) getApplication();
         if (!hasShizukuAccess()) {
             openPermissionScreen();
             return;
@@ -141,7 +101,6 @@ public final class MainActivity extends Activity {
         }
 
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener);
-        Shizuku.addBinderDeadListener(binderDeadListener);
 
         refreshState();
     }
@@ -168,14 +127,14 @@ public final class MainActivity extends Activity {
             openPermissionScreen();
             return;
         }
+        app.addConnectedListener(onConnected);
+        app.bindUserServiceIfReady();
         refreshState();
-        mainHandler.removeCallbacks(pollTask);
-        mainHandler.postDelayed(pollTask, POLL_INTERVAL_MS);
     }
 
     @Override
     protected void onPause() {
-        mainHandler.removeCallbacks(pollTask);
+        app.removeConnectedListener(onConnected);
         super.onPause();
     }
 
@@ -216,18 +175,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
-        mainHandler.removeCallbacks(pollTask);
         executor.shutdownNow();
         Shizuku.removeBinderReceivedListener(binderReceivedListener);
-        Shizuku.removeBinderDeadListener(binderDeadListener);
-        Shizuku.UserServiceArgs args = userServiceArgs;
-        if (args != null) {
-            try {
-                Shizuku.unbindUserService(args, userServiceConnection, true);
-            } catch (Throwable ignored) {
-                // Shizuku is already gone.
-            }
-        }
+        app.unbindUserService();
         super.onDestroy();
     }
 
@@ -239,38 +189,14 @@ public final class MainActivity extends Activity {
         return true;
     }
 
-    private void bindUserServiceIfReady() {
-        if (destroyed || executor.isShutdown()) return;
-        if (networkModeService != null || userServiceArgs != null) return;
-        if (!Shizuku.pingBinder()
-                || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            return;
-        }
-        Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(
-                new ComponentName(getPackageName(), NetworkModeService.class.getName()))
-                .daemon(false)
-                .processNameSuffix("netmode")
-                .debuggable(false)
-                .version(3);
-        try {
-            Shizuku.bindUserService(args, userServiceConnection);
-            userServiceArgs = args;
-            log("Binding privileged user service...");
-        } catch (Throwable t) {
-            userServiceArgs = null;
-            log("User service bind failed: " + t);
-        }
-    }
-
     private void refreshState() {
         if (destroyed || executor.isShutdown()) return;
         if (refreshInFlight) return;
         refreshInFlight = true;
-        bindUserServiceIfReady();
         final int generation = ++refreshGeneration;
         executor.execute(() -> {
           try {
-            INetworkModeService service = networkModeService;
+            INetworkModeService service = app.getNetworkModeService();
             List<Integer> slots = new ArrayList<>();
             if (service != null) {
                 try {
@@ -281,7 +207,6 @@ public final class MainActivity extends Activity {
                         }
                     }
                 } catch (RemoteException e) {
-                    networkModeService = null;
                     service = null;
                 }
             }
@@ -330,9 +255,6 @@ public final class MainActivity extends Activity {
                 renderSupported();
                 renderFamilies();
                 renderSlots();
-                for (SlotState state : states.values()) {
-                    log("SIM " + (state.slot + 1) + ": " + describeSlot(state));
-                }
             });
           } catch (Throwable t) {
             Log.e(TAG, "refresh failed", t);
@@ -347,7 +269,6 @@ public final class MainActivity extends Activity {
             long mask = service.getSupportedMask(slot);
             return mask > 0 ? mask : -1L;
         } catch (RemoteException e) {
-            networkModeService = null;
             return -1L;
         }
     }
@@ -600,7 +521,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!ensureShizukuReady()) return;
-        final INetworkModeService service = networkModeService;
+        final INetworkModeService service = app.getNetworkModeService();
         if (service == null) {
             toast(getString(R.string.service_unavailable));
             return;
@@ -617,7 +538,7 @@ public final class MainActivity extends Activity {
         executor.execute(() -> {
             String message;
             try {
-                // Re-read right before composing: the poll cache can be stale.
+                // Re-read right before composing: the cached state can be stale.
                 long current = service.getAllowedMask(slot);
                 if (current < 0L) {
                     message = getString(R.string.state_unavailable, slot + 1);
@@ -641,7 +562,6 @@ public final class MainActivity extends Activity {
                     }
                 }
             } catch (RemoteException e) {
-                networkModeService = null;
                 message = getString(R.string.apply_failed, slot + 1);
             }
             final String result = message;
