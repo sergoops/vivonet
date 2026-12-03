@@ -114,7 +114,7 @@ public class VivoNetApplication extends Application {
                 .daemon(false)
                 .processNameSuffix("netmode")
                 .debuggable(false)
-                .version(4);
+                .version(5);
         try {
             Shizuku.bindUserService(args, userServiceConnection);
             userServiceArgs = args;

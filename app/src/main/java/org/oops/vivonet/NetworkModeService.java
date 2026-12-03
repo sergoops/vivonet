@@ -155,6 +155,17 @@ public final class NetworkModeService extends INetworkModeService.Stub {
     }
 
     /**
+     * Shizuku sends the reserved destroy transaction when it removes the
+     * service record. Without this the app_process is never killed and every
+     * bind leaks one ~50 MB process until the server restarts.
+     */
+    @Override
+    public void destroy() {
+        Log.i(TAG, "destroy requested, exiting");
+        System.exit(0);
+    }
+
+    /**
      * The service is the privilege boundary, so it only accepts bits the slot
      * can actually use. Bits the UI cannot express (e.g. IWLAN) are kept from
      * the current mask; everything else must fit the reported capability.
