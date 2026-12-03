@@ -1,9 +1,11 @@
 package org.oops.vivonet;
 
+import android.app.Activity;
 import android.app.Application;
 import android.content.ComponentName;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -29,6 +31,7 @@ public class VivoNetApplication extends Application {
     private volatile INetworkModeService networkModeService;
     private volatile Shizuku.UserServiceArgs userServiceArgs;
     private final List<Runnable> connectedListeners = new ArrayList<>();
+    private int startedActivities;
 
     private final ServiceConnection userServiceConnection = new ServiceConnection() {
         @Override
@@ -63,6 +66,39 @@ public class VivoNetApplication extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityStarted(Activity activity) {
+                startedActivities++;
+            }
+
+            @Override
+            public void onActivityStopped(Activity activity) {
+                int remaining = --startedActivities;
+                if (remaining > 0 || activity.isChangingConfigurations()) return;
+                unbindUserService();
+            }
+
+            @Override
+            public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
+            }
+
+            @Override
+            public void onActivityResumed(Activity activity) {
+            }
+
+            @Override
+            public void onActivityPaused(Activity activity) {
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(Activity activity, Bundle outState) {
+            }
+
+            @Override
+            public void onActivityDestroyed(Activity activity) {
+            }
+        });
         bindUserServiceIfReady();
     }
 

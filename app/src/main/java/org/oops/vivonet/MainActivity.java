@@ -181,7 +181,6 @@ public final class MainActivity extends Activity {
         destroyed = true;
         executor.shutdownNow();
         Shizuku.removeBinderReceivedListener(binderReceivedListener);
-        app.unbindUserService();
         super.onDestroy();
     }
 
