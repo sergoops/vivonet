@@ -353,25 +353,14 @@ public final class MainActivity extends Activity {
     }
 
     private SlotState readAllowed(INetworkModeService service, int slot) {
-        if (service != null) {
-            try {
-                long mask = service.getAllowedMask(slot);
-                if (mask >= 0) return new SlotState(slot, mask, null);
-            } catch (RemoteException e) {
-                networkModeService = null;
-            }
+        if (service == null) return new SlotState(slot, -1L, "service unavailable");
+        try {
+            long mask = service.getAllowedMask(slot);
+            if (mask >= 0) return new SlotState(slot, mask, null);
+        } catch (RemoteException e) {
+            // Binder died; the application-level connection will rebind.
         }
-        ShizukuShell.Result result = ShizukuShell.run(new String[]{"cmd", "phone",
-                "get-allowed-network-types-for-users", "-s", Integer.toString(slot)});
-        if (result.exitCode != 0) {
-            return new SlotState(slot, -1L, firstLine(result.stderr));
-        }
-        long mask = RatRegistry.parse(result.stdout);
-        if (mask <= 0) {
-            return new SlotState(slot, -1L,
-                    "unexpected getter output: " + result.stdout.trim());
-        }
-        return new SlotState(slot, mask, null);
+        return new SlotState(slot, -1L, "read failed");
     }
 
     private int selectedSlot() {
@@ -675,13 +664,6 @@ public final class MainActivity extends Activity {
     private static String describeSlot(SlotState state) {
         if (state.mask >= 0) return describeMask(state.mask);
         return "unavailable (" + state.error + ")";
-    }
-
-    private static String firstLine(String text) {
-        if (text == null) return "unknown error";
-        String trimmed = text.trim();
-        int newline = trimmed.indexOf('\n');
-        return newline < 0 ? trimmed : trimmed.substring(0, newline);
     }
 
     private void log(String message) {
